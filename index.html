@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ESP32 LED Dashboard</title>
+
+  <!-- Google Fonts: Syne (display) + DM Mono (data) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ═══════════════════════════════════════════════
+       DESIGN SYSTEM — CSS Variables
+    ═══════════════════════════════════════════════ */
+    :root {
+      --bg-deep:      #0a0e1a;
+      --bg-card:      #111827;
+      --bg-card2:     #161f30;
+      --border:       rgba(99, 179, 237, 0.12);
+      --border-glow:  rgba(99, 179, 237, 0.4);
+
+      --blue-dim:     #1e3a5f;
+      --blue-mid:     #2563eb;
+      --blue-bright:  #63b3ed;
+      --blue-glow:    rgba(37, 99, 235, 0.35);
+
+      --on-color:     #34d399;
+      --on-glow:      rgba(52, 211, 153, 0.35);
+      --off-color:    #6b7280;
+
+      --text-primary: #f0f6ff;
+      --text-muted:   #7c8fa6;
+      --text-mono:    #94a3b8;
+
+      --font-display: 'Syne', sans-serif;
+      --font-mono:    'DM Mono', monospace;
+
+      --radius:       14px;
+      --radius-sm:    8px;
+      --transition:   0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* ═══════════════════════════════════════════════
+       RESET + BASE
+    ═══════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-display);
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+      padding: 0 16px 60px;
+    }
+
+    /* Animated grid background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(99,179,237,0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(99,179,237,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Radial glow behind content */
+    body::after {
+      content: '';
+      position: fixed;
+      top: -200px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 900px;
+      height: 600px;
+      background: radial-gradient(ellipse at center,
+        rgba(37, 99, 235, 0.18) 0%,
+        transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ═══════════════════════════════════════════════
+       LAYOUT WRAPPER
+    ═══════════════════════════════════════════════ */
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* ═══════════════════════════════════════════════
+       HEADER
+    ═══════════════════════════════════════════════ */
+    header {
+      padding: 40px 0 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 36px;
+    }
+
+    .header-left h1 {
+      font-size: clamp(22px, 4vw, 32px);
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      line-height: 1.1;
+    }
+
+    .header-left h1 span {
+      color: var(--blue-bright);
+    }
+
+    .header-left p {
+      font-size: 13px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      margin-top: 6px;
+    }
+
+    .conn-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 30px;
+      padding: 8px 16px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+    }
+
+    .conn-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--off-color);
+      transition: background var(--transition), box-shadow var(--transition);
+    }
+
+    .conn-dot.connected {
+      background: var(--on-color);
+      box-shadow: 0 0 8px var(--on-glow);
+      animation: pulse-dot 2s infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    /* ═══════════════════════════════════════════════
+       MAIN GRID
+    ═══════════════════════════════════════════════ */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto auto;
+      gap: 20px;
+    }
+
+    @media (max-width: 640px) {
+      .main-grid { grid-template-columns: 1fr; }
+    }
+
+    /* ═══════════════════════════════════════════════
+       CARDS
+    ═══════════════════════════════════════════════ */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      transition: border-color var(--transition);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card:hover {
+      border-color: var(--border-glow);
+    }
+
+    /* Subtle top-edge highlight */
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 24px; right: 24px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(99,179,237,0.3), transparent);
+    }
+
+    .card-label {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 20px;
+    }
+
+    /* ═══════════════════════════════════════════════
+       LED STATUS CARD (top-left, span 2 cols on wide)
+    ═══════════════════════════════════════════════ */
+    .card-status {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+      background: var(--bg-card2);
+    }
+
+    .status-info { flex: 1; min-width: 180px; }
+
+    .status-value {
+      font-size: clamp(48px, 10vw, 80px);
+      font-weight: 800;
+      letter-spacing: -3px;
+      line-height: 1;
+      transition: color var(--transition), text-shadow var(--transition);
+    }
+
+    .status-value.on {
+      color: var(--on-color);
+      text-shadow: 0 0 40px var(--on-glow);
+    }
+
+    .status-value.off {
+      color: #374151;
+      text-shadow: none;
+    }
+
+    .status-timestamp {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 10px;
+    }
+
+    /* LED Bulb Illustration */
+    .led-bulb-wrap {
+      flex-shrink: 0;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .led-glow-ring {
+      position: absolute;
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      background: transparent;
+      transition: box-shadow 0.5s ease, background 0.5s ease;
+    }
+
+    .led-glow-ring.on {
+      background: radial-gradient(circle, rgba(52,211,153,0.2) 0%, transparent 70%);
+      box-shadow: 0 0 60px 20px rgba(52,211,153,0.25);
+    }
+
+    .led-bulb {
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 42px;
+      border: 2px solid var(--border);
+      background: var(--bg-deep);
+      transition: background var(--transition), border-color var(--transition), box-shadow var(--transition);
+      position: relative;
+      z-index: 1;
+      cursor: default;
+      user-select: none;
+    }
+
+    .led-bulb.on {
+      background: radial-gradient(circle at 35% 35%, #6ee7b7, #059669);
+      border-color: var(--on-color);
+      box-shadow: 0 0 0 6px rgba(52,211,153,0.15), inset 0 2px 8px rgba(255,255,255,0.3);
+      animation: bulb-pulse 2.5s ease-in-out infinite;
+    }
+
+    @keyframes bulb-pulse {
+      0%, 100% { box-shadow: 0 0 0 6px rgba(52,211,153,0.15), inset 0 2px 8px rgba(255,255,255,0.3); }
+      50%       { box-shadow: 0 0 0 12px rgba(52,211,153,0.08), inset 0 2px 8px rgba(255,255,255,0.3); }
+    }
+
+    /* ═══════════════════════════════════════════════
+       CONTROL BUTTONS CARD
+    ═══════════════════════════════════════════════ */
+    .btn-group {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 15px 24px;
+      border: 1.5px solid transparent;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-display);
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      cursor: pointer;
+      transition: all var(--transition);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: rgba(255,255,255,0.08);
+      opacity: 0;
+      transition: opacity var(--transition);
+    }
+
+    .btn:hover::after { opacity: 1; }
+    .btn:active { transform: scale(0.97); }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-on {
+      background: linear-gradient(135deg, #059669, #34d399);
+      color: #022c22;
+      box-shadow: 0 4px 20px rgba(52,211,153,0.3);
+    }
+
+    .btn-on:hover:not(:disabled) {
+      box-shadow: 0 6px 28px rgba(52,211,153,0.45);
+      transform: translateY(-1px);
+    }
+
+    .btn-off {
+      background: var(--bg-deep);
+      color: var(--text-muted);
+      border-color: var(--border);
+    }
+
+    .btn-off:hover:not(:disabled) {
+      border-color: #ef4444;
+      color: #fca5a5;
+      box-shadow: 0 0 20px rgba(239,68,68,0.15);
+    }
+
+    .btn-icon { font-size: 18px; }
+
+    /* ═══════════════════════════════════════════════
+       STATS CARD
+    ═══════════════════════════════════════════════ */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .stat-item {
+      background: var(--bg-deep);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+    }
+
+    .stat-num {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--blue-bright);
+      line-height: 1;
+    }
+
+    .stat-desc {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 5px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    /* ═══════════════════════════════════════════════
+       HISTORY LOG CARD — spans full width
+    ═══════════════════════════════════════════════ */
+    .card-history {
+      grid-column: 1 / -1;
+    }
+
+    .history-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 3px 10px;
+      border-radius: 20px;
+      background: rgba(99,179,237,0.1);
+      color: var(--blue-bright);
+      border: 1px solid rgba(99,179,237,0.2);
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 320px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    /* Custom scrollbar */
+    .history-list::-webkit-scrollbar { width: 4px; }
+    .history-list::-webkit-scrollbar-track { background: transparent; }
+    .history-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .history-item {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 11px 14px;
+      background: var(--bg-deep);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      animation: slide-in 0.3s ease;
+    }
+
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateX(-8px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    .history-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .history-dot.on  { background: var(--on-color); box-shadow: 0 0 6px var(--on-glow); }
+    .history-dot.off { background: #4b5563; }
+
+    .history-status {
+      font-weight: 500;
+      min-width: 28px;
+    }
+
+    .history-status.on  { color: var(--on-color); }
+    .history-status.off { color: #6b7280; }
+
+    .history-sep { color: var(--border); }
+
+    .history-source {
+      color: var(--blue-bright);
+      flex-shrink: 0;
+    }
+
+    .history-time {
+      color: var(--text-muted);
+      margin-left: auto;
+      font-size: 11px;
+    }
+
+    /* Empty state */
+    .history-empty {
+      text-align: center;
+      padding: 40px;
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    /* ═══════════════════════════════════════════════
+       LOADING SPINNER
+    ═══════════════════════════════════════════════ */
+    .spinner {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.6s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ═══════════════════════════════════════════════
+       TOAST NOTIFICATIONS
+    ═══════════════════════════════════════════════ */
+    #toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .toast {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-primary);
+      box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+      animation: toast-in 0.3s ease, toast-out 0.3s ease 2.5s forwards;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 220px;
+    }
+
+    .toast.success { border-color: rgba(52,211,153,0.4); }
+    .toast.error   { border-color: rgba(239,68,68,0.4);  }
+
+    @keyframes toast-in  { from { opacity:0; transform: translateY(12px); } to { opacity:1; transform: translateY(0); } }
+    @keyframes toast-out { from { opacity:1; } to { opacity:0; } }
+
+    /* ═══════════════════════════════════════════════
+       FOOTER
+    ═══════════════════════════════════════════════ */
+    footer {
+      text-align: center;
+      margin-top: 48px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #2d3d52;
+      letter-spacing: 1px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+
+  <!-- ─── HEADER ──────────────────────────────────────────── -->
+  <header>
+    <div class="header-left">
+      <h1>ESP32 <span>LED</span> Dashboard</h1>
+      <p>// IoT Web Control Panel &nbsp;·&nbsp; Real-time Database Logging</p>
+    </div>
+    <div class="conn-badge">
+      <div class="conn-dot" id="connDot"></div>
+      <span id="connText">Connecting…</span>
+    </div>
+  </header>
+
+  <!-- ─── MAIN GRID ───────────────────────────────────────── -->
+  <div class="main-grid">
+
+    <!-- STATUS CARD -->
+    <div class="card card-status">
+      <div class="status-info">
+        <div class="card-label">// current led state</div>
+        <div class="status-value off" id="statusValue">---</div>
+        <div class="status-timestamp" id="statusTime">Fetching data…</div>
+      </div>
+      <div class="led-bulb-wrap">
+        <div class="led-glow-ring" id="ledGlowRing"></div>
+        <div class="led-bulb" id="ledBulb">💡</div>
+      </div>
+    </div>
+
+    <!-- CONTROLS CARD -->
+    <div class="card">
+      <div class="card-label">// controls</div>
+      <div class="btn-group">
+        <button class="btn btn-on" id="btnOn" onclick="setLED('ON')" disabled>
+          <span class="btn-icon">⚡</span>
+          Turn LED ON
+        </button>
+        <button class="btn btn-off" id="btnOff" onclick="setLED('OFF')" disabled>
+          <span class="btn-icon">○</span>
+          Turn LED OFF
+        </button>
+      </div>
+      <p style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);margin-top:16px;text-align:center;">
+        Commands sent via MySQL → ESP32 polls every 2s
+      </p>
+    </div>
+
+    <!-- STATS CARD -->
+    <div class="card">
+      <div class="card-label">// session stats</div>
+      <div class="stats-grid">
+        <div class="stat-item">
+          <div class="stat-num" id="totalActions">0</div>
+          <div class="stat-desc">Total Actions</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-num" id="onCount">0</div>
+          <div class="stat-desc">Times ON</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-num" id="offCount">0</div>
+          <div class="stat-desc">Times OFF</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-num" id="refreshCount">0</div>
+          <div class="stat-desc">DB Polls</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HISTORY CARD -->
+    <div class="card card-history">
+      <div class="history-header">
+        <div class="card-label" style="margin-bottom:0">// action history log</div>
+        <span class="badge" id="historyCount">0 entries</span>
+      </div>
+      <div class="history-list" id="historyList">
+        <div class="history-empty">Loading history…</div>
+      </div>
+    </div>
+
+  </div><!-- /main-grid -->
+
+  <footer>ESP32 IoT LED Dashboard &nbsp;·&nbsp; PHP + MySQL + Arduino &nbsp;·&nbsp; Made for Students</footer>
+</div><!-- /container -->
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     JAVASCRIPT — Dashboard Logic
+═══════════════════════════════════════════════════════════ -->
+<script>
+  /* ──────────────────────────────────────────────────────────
+     CONFIGURATION
+     Change this to your PHP server URL!
+     Local example:  'http://localhost/esp32-led/backend'
+     Hosted example: 'http://yourdomain.com/backend'
+  ────────────────────────────────────────────────────────── */
+  const BACKEND_URL = './backend';   // <-- Change if needed
+
+  /* ──────────────────────────────────────────────────────────
+     STATE
+  ────────────────────────────────────────────────────────── */
+  let currentStatus = null;
+  let refreshCount  = 0;
+  let isSending     = false;
+
+  /* ──────────────────────────────────────────────────────────
+     FETCH STATUS FROM SERVER (runs every 3 seconds)
+  ────────────────────────────────────────────────────────── */
+  async function fetchStatus() {
+    try {
+      const res  = await fetch(`${BACKEND_URL}/get_status.php?t=${Date.now()}`);
+      const data = await res.json();
+
+      if (data.success) {
+        refreshCount++;
+        document.getElementById('refreshCount').textContent = refreshCount;
+        updateUI(data);
+        setConnected(true);
+      }
+    } catch (err) {
+      console.error('Fetch error:', err);
+      setConnected(false);
+    }
+  }
+
+  /* ──────────────────────────────────────────────────────────
+     SEND LED COMMAND TO SERVER
+  ────────────────────────────────────────────────────────── */
+  async function setLED(status) {
+    if (isSending) return;
+    isSending = true;
+
+    // Show spinner on clicked button
+    const btn = status === 'ON'
+      ? document.getElementById('btnOn')
+      : document.getElementById('btnOff');
+
+    const originalHTML = btn.innerHTML;
+    btn.innerHTML = '<span class="spinner"></span> Sending…';
+    btn.disabled = true;
+    document.getElementById('btnOn').disabled  = true;
+    document.getElementById('btnOff').disabled = true;
+
+    try {
+      const res = await fetch(`${BACKEND_URL}/update_status.php`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `led_status=${status}&source=Dashboard`
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        showToast(`✓ LED turned ${status}`, 'success');
+        await fetchStatus();  // Immediately refresh
+      } else {
+        showToast(`✗ Error: ${data.error}`, 'error');
+      }
+    } catch (err) {
+      showToast('✗ Network error. Check server.', 'error');
+      console.error(err);
+    }
+
+    // Restore button
+    btn.innerHTML = originalHTML;
+    isSending = false;
+    enableButtons();
+  }
+
+  /* ──────────────────────────────────────────────────────────
+     UPDATE ALL UI ELEMENTS
+  ────────────────────────────────────────────────────────── */
+  function updateUI(data) {
+    const isOn = data.led_status === 'ON';
+
+    // Status value
+    const statusEl = document.getElementById('statusValue');
+    statusEl.textContent = data.led_status;
+    statusEl.className   = `status-value ${isOn ? 'on' : 'off'}`;
+
+    // Timestamp
+    document.getElementById('statusTime').textContent =
+      `Last updated: ${formatTime(data.updated_at)}`;
+
+    // LED bulb visual
+    document.getElementById('ledBulb').className = `led-bulb ${isOn ? 'on' : ''}`;
+    document.getElementById('ledGlowRing').className = `led-glow-ring ${isOn ? 'on' : ''}`;
+
+    // Buttons (disable the active one)
+    if (!isSending) {
+      document.getElementById('btnOn').disabled  = isOn;
+      document.getElementById('btnOff').disabled = !isOn;
+    }
+
+    // History log
+    renderHistory(data.history || []);
+
+    // Stats
+    const history = data.history || [];
+    const onCount  = history.filter(h => h.led_status === 'ON').length;
+    const offCount = history.filter(h => h.led_status === 'OFF').length;
+    document.getElementById('totalActions').textContent = history.length;
+    document.getElementById('onCount').textContent      = onCount;
+    document.getElementById('offCount').textContent     = offCount;
+
+    currentStatus = data.led_status;
+  }
+
+  /* ──────────────────────────────────────────────────────────
+     RENDER HISTORY LIST
+  ────────────────────────────────────────────────────────── */
+  function renderHistory(history) {
+    const list = document.getElementById('historyList');
+    document.getElementById('historyCount').textContent =
+      `${history.length} entries`;
+
+    if (history.length === 0) {
+      list.innerHTML = '<div class="history-empty">No actions yet. Try pressing a button! 🔘</div>';
+      return;
+    }
+
+    list.innerHTML = history.map(item => {
+      const isOn = item.led_status === 'ON';
+      return `
+        <div class="history-item">
+          <div class="history-dot ${isOn ? 'on' : 'off'}"></div>
+          <span class="history-status ${isOn ? 'on' : 'off'}">${item.led_status}</span>
+          <span class="history-sep">│</span>
+          <span class="history-source">${escapeHTML(item.source)}</span>
+          <span class="history-sep">│</span>
+          <span style="color:var(--text-muted);font-size:11px;">${escapeHTML(item.ip_address || '—')}</span>
+          <span class="history-time">${formatTime(item.created_at)}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  /* ──────────────────────────────────────────────────────────
+     HELPERS
+  ────────────────────────────────────────────────────────── */
+  function setConnected(ok) {
+    document.getElementById('connDot').className  = `conn-dot ${ok ? 'connected' : ''}`;
+    document.getElementById('connText').textContent = ok ? 'Connected' : 'Disconnected';
+  }
+
+  function enableButtons() {
+    const isOn = currentStatus === 'ON';
+    document.getElementById('btnOn').disabled  = isOn;
+    document.getElementById('btnOff').disabled = !isOn;
+  }
+
+  function formatTime(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts.replace(' ', 'T'));
+    return isNaN(d) ? ts : d.toLocaleString('en-PH', {
+      month: 'short', day: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  }
+
+  function escapeHTML(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function showToast(msg, type = 'success') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.innerHTML = `<span>${msg}</span>`;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
+  }
+
+  /* ──────────────────────────────────────────────────────────
+     INIT — Fetch immediately, then every 3 seconds
+  ────────────────────────────────────────────────────────── */
+  fetchStatus();
+  setInterval(fetchStatus, 3000);
+</script>
+
+</body>
+</html>
